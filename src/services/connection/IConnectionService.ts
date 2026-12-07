@@ -32,4 +32,6 @@ export interface IConnectionService {
     getState(id: string): Promise<IState>
     setState(id: string, state: Pick<IState, "val" | "ack">): Promise<void>
     getLogs(hostId: string, lines: number): Promise<string[]>
+    /** Sends a command to an adapter instance (e.g. history/influxdb getHistory) and returns the raw answer. */
+    sendTo<TAnswer>(instance: string, command: string, message: unknown): Promise<TAnswer>
 }

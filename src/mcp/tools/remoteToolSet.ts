@@ -11,6 +11,7 @@ import { getScriptContent } from "../../aiTools/core/remote/getScriptContent";
 import { getScripts } from "../../aiTools/core/remote/getScripts";
 import { getState } from "../../aiTools/core/remote/getState";
 import { getStates } from "../../aiTools/core/remote/getStates";
+import { getHistory } from "../../aiTools/core/remote/getHistory";
 import { getWritableStates } from "../../aiTools/core/remote/getWritableStates";
 import { createDirectory } from "../../aiTools/core/remote/createDirectory";
 import { createScript } from "../../aiTools/core/remote/createScript";
@@ -33,6 +34,7 @@ import type {
     GetScriptsInput,
     GetStateInput,
     GetStatesInput,
+    GetHistoryInput,
     GetWritableStatesInput,
     MoveScriptInput,
     RenameScriptInput,
@@ -47,6 +49,8 @@ export const UPDATE_SCRIPT_SOURCE_TOOL = "iobroker_update_script_source";
 export const GET_WRITABLE_STATES_TOOL = "iobroker_get_writable_states";
 /** The batched write of state values, advertised only when the allowlist is not empty. */
 export const SET_STATES_TOOL = "iobroker_set_states";
+/** Read-only history query against a history adapter (influxdb/history/sql/...). */
+export const GET_HISTORY_TOOL = "iobroker_get_history";
 
 /**
  * Exactly the tools the MCP server implements. Deliberately not `TOOL_NAMES`: that list has the
@@ -59,6 +63,7 @@ export const REMOTE_TOOL_NAMES = [
     "iobroker_get_state",
     "iobroker_get_states",
     "iobroker_get_objects",
+    GET_HISTORY_TOOL,
     GET_WRITABLE_STATES_TOOL,
     "iobroker_get_logs",
     "iobroker_start_script",
@@ -79,7 +84,8 @@ export type RemoteToolName = typeof REMOTE_TOOL_NAMES[number];
 const REMOTE_ONLY_TOOL_NAMES = [
     UPDATE_SCRIPT_SOURCE_TOOL,
     GET_WRITABLE_STATES_TOOL,
-    SET_STATES_TOOL
+    SET_STATES_TOOL,
+    GET_HISTORY_TOOL
 ] as const;
 
 type RemoteOnlyToolName = typeof REMOTE_ONLY_TOOL_NAMES[number];
@@ -144,13 +150,60 @@ export const REMOTE_TOOL_SCHEMAS = {
         },
         required: ["states"],
         additionalProperties: false
+    },
+    [GET_HISTORY_TOOL]: {
+        type: "object",
+        properties: {
+            stateId: {
+                type: "string",
+                description: "Full ioBroker state id, e.g. 'mqtt.1.socki.sensor.soil-moisture.31.moistureRaw'."
+            },
+            instance: {
+                type: "string",
+                description: "History adapter instance to query. Default: 'influxdb.0'. Examples: 'influxdb.0', 'history.0', 'sql.0'."
+            },
+            start: {
+                description: "Range start as Unix milliseconds or an ISO-8601 string. Default: end - durationMs (24h)."
+            },
+            end: {
+                description: "Range end as Unix milliseconds or an ISO-8601 string. Default: now."
+            },
+            durationMs: {
+                type: "number",
+                description: "Alternative to 'start': start = end - durationMs. Default: 86400000 (24h)."
+            },
+            count: {
+                type: "number",
+                description: "Maximum number of points to return (1-5000, default 200)."
+            },
+            aggregate: {
+                type: "string",
+                enum: ["none", "onchange", "average", "min", "max", "total", "count"],
+                description: "Aggregation mode. Default: 'none'."
+            },
+            step: {
+                type: "number",
+                description: "Aggregation interval in milliseconds (useful when aggregate is not 'none' or 'onchange')."
+            },
+            round: {
+                type: "number",
+                description: "Decimal places for numeric values."
+            },
+            addId: {
+                type: "boolean",
+                description: "Include the state id in each returned point. Default: false."
+            }
+        },
+        required: ["stateId"],
+        additionalProperties: false
     }
 } as const;
 
 const REMOTE_ONLY_TOOL_TITLES: Record<RemoteOnlyToolName, string> = {
     [UPDATE_SCRIPT_SOURCE_TOOL]: "Update ioBroker script source",
     [GET_WRITABLE_STATES_TOOL]: "Get writable ioBroker states",
-    [SET_STATES_TOOL]: "Set ioBroker states"
+    [SET_STATES_TOOL]: "Set ioBroker states",
+    [GET_HISTORY_TOOL]: "Get ioBroker state history"
 };
 
 const UPDATE_SCRIPT_SOURCE_DESCRIPTION =
@@ -171,6 +224,13 @@ const SET_STATES_DESCRIPTION =
     "written, failed and notAttempted entries, including whether reading the value back confirmed the write. " +
     "The acknowledgement flag defaults to false. Check the ids with iobroker_get_writable_states first and " +
     "confirm the overwrite with the user. Requires an active ioBroker connection.";
+
+const GET_HISTORY_DESCRIPTION =
+    "Reads historical values of an ioBroker state from a history adapter (influxdb, history, sql, ...). " +
+    "Returns timestamped points with value and acknowledgement flag for a time range. Use it to inspect " +
+    "trends such as soil moisture, battery levels, sensor drift or watering events. The time range defaults " +
+    "to the last 24 hours; pass start/end (Unix ms or ISO-8601) or durationMs. The point count is capped at " +
+    "5000. Read-only and requires an active ioBroker connection.";
 
 /**
  * The extension descriptions talk about the local file, the dirty state and `fromDisk`. None of that
@@ -209,7 +269,8 @@ const REMOTE_TOOL_DESCRIPTIONS: Partial<Record<RemoteToolName, string>> = {
         "'script.js.global' cannot be deleted. Confirm the exact directory id with the user before using this tool.",
     [UPDATE_SCRIPT_SOURCE_TOOL]: UPDATE_SCRIPT_SOURCE_DESCRIPTION,
     [GET_WRITABLE_STATES_TOOL]: GET_WRITABLE_STATES_DESCRIPTION,
-    [SET_STATES_TOOL]: SET_STATES_DESCRIPTION
+    [SET_STATES_TOOL]: SET_STATES_DESCRIPTION,
+    [GET_HISTORY_TOOL]: GET_HISTORY_DESCRIPTION
 };
 
 type RemoteToolHandler = (deps: RemoteToolDeps, input: Record<string, unknown>) => Promise<ToolOutcome<unknown>>;
@@ -221,6 +282,7 @@ const READ_ONLY_TOOLS: readonly RemoteToolName[] = [
     "iobroker_get_state",
     "iobroker_get_states",
     "iobroker_get_objects",
+    "iobroker_get_history",
     GET_WRITABLE_STATES_TOOL,
     "iobroker_get_logs"
 ];
@@ -243,6 +305,7 @@ const HANDLERS: Record<RemoteToolName, RemoteToolHandler> = {
     iobroker_get_state: (deps, input) => getState(deps, input as unknown as GetStateInput),
     iobroker_get_states: (deps, input) => getStates(deps, input as unknown as GetStatesInput),
     iobroker_get_objects: (deps, input) => getObjects(deps, input as unknown as GetObjectsInput),
+    [GET_HISTORY_TOOL]: (deps, input) => getHistory(deps, input as unknown as GetHistoryInput),
     [GET_WRITABLE_STATES_TOOL]: (deps, input) => getWritableStates(deps, input as unknown as GetWritableStatesInput),
     iobroker_get_logs: (deps, input) => getLogs(deps, input as unknown as GetLogsInput),
     iobroker_start_script: (deps, input) => startScript(deps, input as unknown as StartStopScriptInput),

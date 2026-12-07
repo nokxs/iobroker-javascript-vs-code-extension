@@ -245,6 +245,11 @@ Keep in mind:
   their entry, and the response is capped at 30,000 characters. If multiple hosts are configured,
   pass `hostId`. Logs may contain sensitive information.
 
+For the standalone MCP server (not the VS Code extension tools), `iobroker_get_history` reads
+historical values of a state from a history adapter (`influxdb.0`, `history.0`, ...). It is
+read-only, normalizes ISO-8601/Unix-ms time inputs, defaults to the last 24 hours, and caps the
+result to 5000 points.
+
 ### Standalone MCP server (remote only)
 
 The extension also ships a real MCP server as a separate npm package,
@@ -273,16 +278,17 @@ a value:
 `IOBROKER_MCP_WRITABLE_STATES` is fail closed and uses the ioBroker glob rules: `*` matches any
 sequence including dots (`0_userdata.0.*` covers the whole subtree), `?` matches exactly one
 character and everything else is literal. The separator is `;` because an ioBroker id cannot
-contain it. Without the variable the server advertises 17 tools and `iobroker_set_states` is
-hidden; with it the server advertises 18. The read-only mode hides `iobroker_set_states` as well.
+contain it. Without the variable the server advertises 18 tools and `iobroker_set_states` is
+hidden; with it the server advertises 19. The read-only mode hides `iobroker_set_states` as well.
 
-The server exposes 18 tools: the `get_*` read tools of the extension plus
+The server exposes 19 tools: the `get_*` read tools of the extension plus
 `iobroker_get_writable_states`, `iobroker_set_states`, `start_script`, `stop_script`,
 `create_script`, `create_directory`, `rename_script`, `move_script`, `delete_script`,
 `delete_directory` and `iobroker_update_script_source`. The four sync tools
 (`upload_*`, `download_script`, `get_changed_scripts`) do not exist, because there is nothing
 local to upload, download or compare. `iobroker_update_script_source` replaces the upload flow:
-read with `iobroker_get_script_content`, send the complete new source. `iobroker_set_states`
+read with `iobroker_get_script_content`, send the complete new source. `iobroker_get_history` reads
+historical values from a history adapter (influxdb/history/sql) for a time range. `iobroker_set_states`
 writes only state values (never object definitions) and only states that match the allowlist;
 `iobroker_get_writable_states` lists the configured patterns and the existing states they match.
 

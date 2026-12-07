@@ -20,4 +20,10 @@ export interface IStateAndObjectRemoteService {
      * everything — pass a filter when browsing without one.
      */
     getObjectsOfType(type: string, parentId: string): Promise<IObjectWithId[]>;
+
+    /**
+     * Queries a history adapter (influxdb/history/sql/...) via sendTo/getHistory.
+     * Returns the raw adapter answer; the caller validates the shape.
+     */
+    getHistory(instance: string, request: unknown): Promise<unknown>;
 }

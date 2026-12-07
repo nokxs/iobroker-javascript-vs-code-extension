@@ -10,6 +10,7 @@ import { ISocketIoClient } from "../socketIoClient/ISocketIoClient";
 import { IState } from "../../models/IState";
 import { IObjectList } from "../../models/IObjectList";
 import { HOST_COMMAND_TIMEOUT_MS, readLogLinesAnswer } from "./hostCommandAnswer";
+import { SEND_TO_TIMEOUT_MS, readSendToAnswer } from "./sendToAnswer";
 import { withAckTimeout } from "./withAckTimeout";
 import { IStatusBarService } from "../statusBar/IStatusBarService";
 
@@ -297,6 +298,50 @@ export class ConnectionServiceAdmin5 implements IConnectionService {
                 settled = true;
                 clearTimeout(timeout);
                 reject(error instanceof Error ? error : new Error(`Could not get logs from host '${hostId}': ${error}`));
+            }
+        });
+    }
+
+    sendTo<TAnswer>(instance: string, command: string, message: unknown): Promise<TAnswer> {
+        return new Promise<TAnswer>((resolve, reject) => {
+            const client = this.client;
+            if (!client || !this.isConnected) {
+                reject(new Error("Could not send command: Client is not connected."));
+                return;
+            }
+
+            let settled = false;
+            const timeout = setTimeout(() => {
+                if (settled) {
+                    return;
+                }
+
+                settled = true;
+                reject(new Error(`The adapter '${instance}' did not answer '${command}' within ${SEND_TO_TIMEOUT_MS / 1000} seconds.`));
+            }, SEND_TO_TIMEOUT_MS);
+
+            const onAnswer = (response: unknown) => {
+                if (settled) {
+                    return;
+                }
+
+                settled = true;
+                clearTimeout(timeout);
+
+                const answer = readSendToAnswer<TAnswer>(response);
+                if ("error" in answer) {
+                    reject(new Error(answer.error));
+                } else {
+                    resolve(answer.result);
+                }
+            };
+
+            try {
+                client.emit("sendTo", instance, command, message, onAnswer);
+            } catch (error) {
+                settled = true;
+                clearTimeout(timeout);
+                reject(error instanceof Error ? error : new Error(`Could not send '${command}' to '${instance}': ${String(error)}`));
             }
         });
     }

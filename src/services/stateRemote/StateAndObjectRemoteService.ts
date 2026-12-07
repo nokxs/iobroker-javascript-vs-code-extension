@@ -55,6 +55,10 @@ export class StateAndObjectRemoteService implements IStateAndObjectRemoteService
         return this.connectionServiceProvider.getConnectionService().getSystemObjectView<IObjectWithId>(type, startKey, startKey);
     }
 
+    getHistory(instance: string, request: unknown): Promise<unknown> {
+        return this.connectionServiceProvider.getConnectionService().sendTo<unknown>(instance, "getHistory", request);
+    }
+
     onConnected(): void {
         this.registerSocketEvents();
     }
