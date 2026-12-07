@@ -15,6 +15,8 @@ export type {
     DeleteDirectoryInput,
     DeleteScriptInput,
     GetJsInstancesInput,
+    GetHistoryDto,
+    GetHistoryInput,
     GetLogsInput,
     GetObjectsDto,
     GetObjectsInput,
@@ -78,7 +80,7 @@ export interface RemoteToolDeps {
         "delete">
     directories: Pick<IDirectoryService, "createDirectory" | "createDirectoriesRecursively" | "downloadDirectory" | "deleteDirectory">
     jsInstances: Pick<IJsInstanceService, "getAvailableInstances">
-    states: Pick<IStateAndObjectRemoteService, "getState" | "getObjectsOfType" | "getObject" | "setState">
+    states: Pick<IStateAndObjectRemoteService, "getState" | "getObjectsOfType" | "getObject" | "setState" | "getHistory">
     /** The `IOBROKER_MCP_WRITABLE_STATES` allowlist; empty disables every state write. */
     writableStates: readonly string[]
     logs: LogSource

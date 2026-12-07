@@ -12,8 +12,8 @@ import {
 } from "../../src/mcp/tools/remoteToolSet";
 
 suite("MCP tool surface", () => {
-    test("the server implements the 18 remote tools exactly once", () => {
-        assert.strictEqual(REMOTE_TOOL_NAMES.length, 18);
+    test("the server implements the 19 remote tools exactly once", () => {
+        assert.strictEqual(REMOTE_TOOL_NAMES.length, 19);
         assert.strictEqual(new Set(REMOTE_TOOL_NAMES).size, REMOTE_TOOL_NAMES.length);
 
         for (const name of REMOTE_TOOL_NAMES) {
@@ -24,11 +24,12 @@ suite("MCP tool surface", () => {
         assert.ok(REMOTE_TOOL_NAMES.includes(UPDATE_SCRIPT_SOURCE_TOOL));
         assert.ok(REMOTE_TOOL_NAMES.includes(GET_WRITABLE_STATES_TOOL));
         assert.ok(REMOTE_TOOL_NAMES.includes(SET_STATES_TOOL));
+        assert.ok((REMOTE_TOOL_NAMES as readonly string[]).includes("iobroker_get_history"));
     });
 
     test("every advertised tool is either a contributed tool or a remote-only tool", () => {
         for (const name of REMOTE_TOOL_NAMES) {
-            if (name === UPDATE_SCRIPT_SOURCE_TOOL || name === GET_WRITABLE_STATES_TOOL || name === SET_STATES_TOOL) {
+            if (name === UPDATE_SCRIPT_SOURCE_TOOL || name === GET_WRITABLE_STATES_TOOL || name === SET_STATES_TOOL || name === "iobroker_get_history") {
                 continue;
             }
 
@@ -43,18 +44,19 @@ suite("MCP tool surface", () => {
 
     test("tools/list hides set_states without an allowlist but keeps the discovery tool", () => {
         const withoutAllowlist = listRemoteTools(false);
-        assert.strictEqual(withoutAllowlist.length, 17);
+        assert.strictEqual(withoutAllowlist.length, 18);
         assert.ok(withoutAllowlist.some(tool => tool.name === GET_WRITABLE_STATES_TOOL));
         assert.ok(!withoutAllowlist.some(tool => tool.name === SET_STATES_TOOL));
 
         const withAllowlist = listRemoteTools(false, true);
-        assert.strictEqual(withAllowlist.length, 18);
+        assert.strictEqual(withAllowlist.length, 19);
         assert.ok(withAllowlist.some(tool => tool.name === SET_STATES_TOOL));
     });
 
     test("tools/list is filtered by the read-only switch", () => {
         const readOnly = listRemoteTools(true, true);
         assert.deepStrictEqual(readOnly.map(tool => tool.name).sort(), [
+            "iobroker_get_history",
             "iobroker_get_js_instances",
             "iobroker_get_logs",
             "iobroker_get_objects",
@@ -64,7 +66,7 @@ suite("MCP tool surface", () => {
             "iobroker_get_states",
             "iobroker_get_writable_states"
         ]);
-        assert.strictEqual(readOnly.length, 8);
+        assert.strictEqual(readOnly.length, 9);
 
         for (const name of REMOTE_TOOL_NAMES) {
             assert.strictEqual(isReadOnlyTool(name), readOnly.some(tool => tool.name === name), name);

@@ -144,6 +144,19 @@ export interface GetObjectsInput {
     withValues?: boolean
 }
 
+export interface GetHistoryInput {
+    stateId: string
+    instance?: string
+    start?: number | string
+    end?: number | string
+    durationMs?: number
+    count?: number
+    aggregate?: "none" | "onchange" | "average" | "min" | "max" | "total" | "count"
+    step?: number
+    round?: number
+    addId?: boolean
+}
+
 export interface GetWritableStatesInput {
     search?: string
     limit?: number
@@ -343,6 +356,24 @@ export interface SetStatesDto {
     failed: StateWriteFailureDto[]
     /** Ids after the entry that stopped the batch; they were not touched. */
     notAttempted: string[]
+}
+
+export interface HistoryPointDto {
+    ts: number
+    val: unknown
+    ack?: boolean
+    id?: string
+}
+
+export interface GetHistoryDto {
+    stateId: string
+    instance: string
+    start: number
+    end: number
+    aggregate: string
+    countReturned: number
+    truncated: boolean
+    points: HistoryPointDto[]
 }
 
 export interface GetLogsDto {

@@ -62,10 +62,11 @@ suite("MCP protocol", () => {
             assert.strictEqual(client.getServerVersion()?.version, EXPECTED_VERSION);
 
             const listed = await client.listTools();
-            assert.strictEqual(listed.tools.length, 17);
+            assert.strictEqual(listed.tools.length, 18);
             assert.ok(listed.tools.some(tool => tool.name === "iobroker_get_scripts"));
             assert.ok(listed.tools.some(tool => tool.name === "iobroker_update_script_source"));
             assert.ok(listed.tools.some(tool => tool.name === "iobroker_get_writable_states"));
+            assert.ok(listed.tools.some(tool => tool.name === "iobroker_get_history"));
             assert.ok(!listed.tools.some(tool => tool.name === "iobroker_set_states"));
         } finally {
             await client.close();
@@ -77,7 +78,7 @@ suite("MCP protocol", () => {
 
         try {
             const listed = await client.listTools();
-            assert.strictEqual(listed.tools.length, 18);
+            assert.strictEqual(listed.tools.length, 19);
             assert.ok(listed.tools.some(tool => tool.name === "iobroker_set_states"));
         } finally {
             await client.close();
@@ -90,7 +91,7 @@ suite("MCP protocol", () => {
 
         try {
             const listed = await readOnlyClient.listTools();
-            assert.strictEqual(listed.tools.length, 8);
+            assert.strictEqual(listed.tools.length, 9);
             assert.ok(!listed.tools.some(tool => tool.name === "iobroker_set_states"));
         } finally {
             await readOnlyClient.close();
@@ -102,7 +103,7 @@ suite("MCP protocol", () => {
 
         try {
             const listed = await client.listTools();
-            assert.strictEqual(listed.tools.length, 8);
+            assert.strictEqual(listed.tools.length, 9);
             assert.ok(!listed.tools.some(tool => tool.name === "iobroker_start_script"));
             assert.ok(!listed.tools.some(tool => tool.name === "iobroker_set_states"));
             assert.ok(listed.tools.some(tool => tool.name === "iobroker_get_writable_states"));

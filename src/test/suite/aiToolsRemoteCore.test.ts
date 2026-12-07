@@ -10,6 +10,7 @@ import { IState } from "../../models/IState";
 import { getObjects } from "../../aiTools/core/remote/getObjects";
 import { getState } from "../../aiTools/core/remote/getState";
 import { getStates } from "../../aiTools/core/remote/getStates";
+import { getHistory } from "../../aiTools/core/remote/getHistory";
 import { RemoteToolDeps, MAX_SCRIPT_SOURCE_LENGTH } from "../../aiTools/core/remote/types";
 import { createDirectory } from "../../aiTools/core/remote/createDirectory";
 import { createScript } from "../../aiTools/core/remote/createScript";
@@ -185,6 +186,10 @@ async function createWorld(scripts: IScript[] = [], directories: RemoteDirectory
             setState: async (id: string, state: Pick<IState, "val" | "ack">) => {
                 world.writes.push({ id: id, state: state });
                 world.stateValues.set(id, <IState>{ val: state.val, ack: state.ack, ts: Date.now(), lc: Date.now(), from: "test" });
+            },
+            getHistory: async (instance: string, request: unknown) => {
+                (world as unknown as { lastHistory?: { instance: string; request: unknown } }).lastHistory = { instance, request };
+                return (world as unknown as { historyAnswer?: unknown }).historyAnswer ?? { result: [] };
             }
         },
         writableStates: [],
@@ -416,7 +421,8 @@ suite("AI tools remote core", () => {
             getState: async () => <IState><unknown>null,
             getObjectsOfType: async () => [],
             getObject: async () => null,
-            setState: async () => undefined
+            setState: async () => undefined,
+            getHistory: async () => ({ result: [] })
         };
 
         const result = await getState(world.deps, { stateId: "0_userdata.0.Missing" });
@@ -435,7 +441,8 @@ suite("AI tools remote core", () => {
             getState: async (id: string) => known.get(id) ?? <IState><unknown>null,
             getObjectsOfType: async () => [],
             getObject: async () => null,
-            setState: async () => undefined
+            setState: async () => undefined,
+            getHistory: async () => ({ result: [] })
         };
 
         const result = await getStates(world.deps, {
@@ -479,7 +486,8 @@ suite("AI tools remote core", () => {
                 (object.type ?? "state") === type &&
                 (parentId.length === 0 || object._id.startsWith(`${parentId}.`))),
             getObject: async (id: string) => world.objects.find(object => object._id === id) ?? null,
-            setState: async () => undefined
+            setState: async () => undefined,
+            getHistory: async () => ({ result: [] })
         };
 
         const subtree = await getObjects(world.deps, { parentId: "0_userdata.0.Heizung", withValues: true });
@@ -542,5 +550,134 @@ suite("AI tools remote core", () => {
 
         assert.ok(!unfiltered.ok);
         assert.strictEqual(unfiltered.error.code, "invalid_input");
+    });
+
+    test("getHistory returns normalized points and defaults", async () => {
+        const world = await createWorld();
+        (world as unknown as { historyAnswer: unknown }).historyAnswer = {
+            result: [
+                { ts: 1000, val: 1.2345, ack: true },
+                { ts: 2000, val: 2, ack: false, id: "mqtt.0.sensor" },
+                { ts: "bad", val: 9 }
+            ]
+        };
+
+        const outcome = await getHistory(world.deps, { stateId: "mqtt.0.sensor", instance: "influxdb.0", start: 0, end: 3000, count: 2, round: 2, addId: true });
+
+        assert.strictEqual(outcome.ok, true);
+        if (outcome.ok) {
+            assert.strictEqual(outcome.data.stateId, "mqtt.0.sensor");
+            assert.strictEqual(outcome.data.instance, "influxdb.0");
+            assert.strictEqual(outcome.data.start, 0);
+            assert.strictEqual(outcome.data.end, 3000);
+            assert.strictEqual(outcome.data.aggregate, "none");
+            assert.strictEqual(outcome.data.countReturned, 2);
+            assert.strictEqual(outcome.data.truncated, true);
+            assert.deepStrictEqual(outcome.data.points, [
+                { ts: 1000, val: 1.2345, ack: true },
+                { ts: 2000, val: 2, ack: false, id: "mqtt.0.sensor" }
+            ]);
+        }
+
+        const sent = (world as unknown as { lastHistory: { instance: string; request: { id: string; options: Record<string, unknown> } } }).lastHistory;
+        assert.strictEqual(sent.instance, "influxdb.0");
+        assert.strictEqual(sent.request.id, "mqtt.0.sensor");
+        assert.strictEqual(sent.request.options.start, 0);
+        assert.strictEqual(sent.request.options.end, 3000);
+        assert.strictEqual(sent.request.options.count, 2);
+        assert.strictEqual(sent.request.options.round, 2);
+        assert.strictEqual(sent.request.options.aggregate, "none");
+        assert.strictEqual(sent.request.options.addId, true);
+    });
+
+    test("getHistory uses durationMs and clamps count", async () => {
+        const world = await createWorld();
+        (world as unknown as { historyAnswer: unknown }).historyAnswer = { result: [] };
+
+        const outcome = await getHistory(world.deps, { stateId: "a.b", end: 10000, durationMs: 1000, count: 999999, aggregate: "average", step: 60000 });
+
+        assert.strictEqual(outcome.ok, true);
+        const sent = (world as unknown as { lastHistory: { request: { options: Record<string, unknown> } } }).lastHistory;
+        assert.strictEqual(sent.request.options.start, 9000);
+        assert.strictEqual(sent.request.options.end, 10000);
+        assert.strictEqual(sent.request.options.count, 5000);
+        assert.strictEqual(sent.request.options.aggregate, "average");
+        assert.strictEqual(sent.request.options.step, 60000);
+    });
+
+    test("getHistory caps oversized adapter results to count", async () => {
+        const world = await createWorld();
+        (world as unknown as { historyAnswer: unknown }).historyAnswer = {
+            result: [
+                { ts: 1, val: 1 },
+                { ts: 2, val: 2 },
+                { ts: 3, val: 3 }
+            ]
+        };
+
+        const outcome = await getHistory(world.deps, { stateId: "a.b", start: 0, end: 10, count: 2 });
+
+        assert.strictEqual(outcome.ok, true);
+        if (outcome.ok) {
+            assert.strictEqual(outcome.data.countReturned, 2);
+            assert.strictEqual(outcome.data.truncated, true);
+            assert.deepStrictEqual(outcome.data.points, [
+                { ts: 1, val: 1 },
+                { ts: 2, val: 2 }
+            ]);
+        }
+    });
+
+    test("getHistory validates input and adapter errors", async () => {
+        const world = await createWorld();
+        (world as unknown as { historyAnswer: unknown }).historyAnswer = { error: "not found" };
+
+        const badRange = await getHistory(world.deps, { stateId: "a.b", start: 2, end: 1 });
+        assert.strictEqual(badRange.ok, false);
+        if (!badRange.ok) {
+            assert.strictEqual(badRange.error.code, "invalid_input");
+        }
+
+        const badId = await getHistory(world.deps, { stateId: " " });
+        assert.strictEqual(badId.ok, false);
+
+        const badInstance = await getHistory(world.deps, { stateId: "a.b", instance: "bad instance" });
+        assert.strictEqual(badInstance.ok, false);
+
+        const badInstanceType = await getHistory(world.deps, { stateId: "a.b", instance: 42 as never });
+        assert.strictEqual(badInstanceType.ok, false);
+        if (!badInstanceType.ok) {
+            assert.strictEqual(badInstanceType.error.code, "invalid_input");
+        }
+
+        const bothStartAndDuration = await getHistory(world.deps, { stateId: "a.b", start: 0, end: 10, durationMs: 10 });
+        assert.strictEqual(bothStartAndDuration.ok, false);
+        if (!bothStartAndDuration.ok) {
+            assert.strictEqual(bothStartAndDuration.error.code, "invalid_input");
+        }
+
+        const badAggregate = await getHistory(world.deps, { stateId: "a.b", aggregate: "foo" as never });
+        assert.strictEqual(badAggregate.ok, false);
+
+        const adapterError = await getHistory(world.deps, { stateId: "a.b", start: 0, end: 1 });
+        assert.strictEqual(adapterError.ok, false);
+        if (!adapterError.ok) {
+            assert.strictEqual(adapterError.error.code, "server_error");
+            assert.ok(/not found/.test(adapterError.error.message));
+            assert.ok(/a\.b/.test(adapterError.error.message));
+            assert.ok(/influxdb\.0/.test(adapterError.error.message));
+        }
+    });
+
+    test("getHistory rejects when not connected", async () => {
+        const world = await createWorld();
+        world.connected = false;
+
+        const outcome = await getHistory(world.deps, { stateId: "a.b" });
+
+        assert.strictEqual(outcome.ok, false);
+        if (!outcome.ok) {
+            assert.strictEqual(outcome.error.code, "not_connected");
+        }
     });
 });
